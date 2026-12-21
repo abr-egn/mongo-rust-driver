@@ -1,7 +1,10 @@
 use std::{borrow::Borrow, ops::Deref};
 
-use crate::bson::{Bson, RawDocumentBuf};
-use serde::Serialize;
+use crate::bson::{
+    convert::{Format, IntoBsonBytes},
+    Bson,
+    RawDocumentBuf,
+};
 
 use crate::{
     coll::options::{InsertManyOptions, InsertOneOptions},
@@ -15,7 +18,7 @@ use crate::{
 
 use super::{action_impl, deeplink, export_doc, option_setters, options_doc, CollRef};
 
-impl<T: Serialize + Send + Sync> Collection<T> {
+impl<T: Send + Sync> Collection<T> {
     /// Inserts `doc` into the collection.
     ///
     /// Note that either an owned or borrowed value can be inserted here, so the input document
@@ -29,10 +32,12 @@ impl<T: Serialize + Send + Sync> Collection<T> {
     /// `await` will return d[`Result<InsertOneResult>`].
     #[deeplink]
     #[options_doc(insert_one)]
-    pub fn insert_one(&self, doc: impl Borrow<T>) -> InsertOne<'_> {
+    pub fn insert_one<F: Format>(&self, doc: impl Borrow<T> + IntoBsonBytes<F>) -> InsertOne<'_> {
         InsertOne {
             coll: CollRef::new(self),
-            doc: crate::bson::serialize_to_raw_document_buf(doc.borrow()).map_err(Into::into),
+            doc: F::into_bson_bytes(doc)
+                .and_then(RawDocumentBuf::from_bytes)
+                .map_err(Into::into),
             options: None,
             session: None,
         }
@@ -40,7 +45,7 @@ impl<T: Serialize + Send + Sync> Collection<T> {
 }
 
 #[cfg(feature = "sync")]
-impl<T: Serialize + Send + Sync> crate::sync::Collection<T> {
+impl<T: Send + Sync> crate::sync::Collection<T> {
     /// Inserts `doc` into the collection.
     ///
     /// Note that either an owned or borrowed value can be inserted here, so the input document
@@ -54,7 +59,7 @@ impl<T: Serialize + Send + Sync> crate::sync::Collection<T> {
     /// [`run`](InsertOne::run) will return d[`Result<InsertOneResult>`].
     #[deeplink]
     #[options_doc(insert_one, "run")]
-    pub fn insert_one(&self, doc: impl Borrow<T>) -> InsertOne<'_> {
+    pub fn insert_one<F: Format>(&self, doc: impl Borrow<T> + IntoBsonBytes<F>) -> InsertOne<'_> {
         self.async_collection.insert_one(doc)
     }
 }

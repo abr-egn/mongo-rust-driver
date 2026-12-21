@@ -14,7 +14,7 @@ use super::{Chunk, FilesCollectionDocument, GridFsBucket};
 use crate::{
     action::Action,
     bson::{doc, oid::ObjectId, spec::BinarySubtype, Bson, DateTime, Document, RawBinaryRef},
-    bson_util::get_int,
+    bson_util::{get_int, ViaSerde},
     checked::Checked,
     client::AsyncDropToken,
     error::{Error, ErrorKind, GridFsErrorKind, Result},
@@ -426,9 +426,9 @@ async fn close(bucket: GridFsBucket, buffer: Vec<u8>, file: FilesCollectionDocum
                     bytes: &buffer[..],
                 },
             };
-            bucket.chunks().insert_one(final_chunk).await?;
+            bucket.chunks().insert_one(ViaSerde(&final_chunk)).await?;
         }
-        bucket.files().insert_one(&file).await?;
+        bucket.files().insert_one(ViaSerde(&file)).await?;
         Ok(())
     }
     .await;

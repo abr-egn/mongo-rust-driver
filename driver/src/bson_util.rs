@@ -1,10 +1,11 @@
-use std::{collections::HashSet, convert::TryFrom, io::Write};
+use std::{borrow::Borrow, collections::HashSet, convert::TryFrom, io::Write};
 
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::{
     bson::{
+        convert::{Format, FromBsonBytes, FromBsonBytesOwned, IntoBsonBytes},
         oid::ObjectId,
         raw::{CStr, CString},
         rawdoc,
@@ -13,6 +14,7 @@ use crate::{
         RawArrayBuf,
         RawBson,
         RawBsonRef,
+        RawDocument,
         RawDocumentBuf,
     },
     checked::Checked,
@@ -474,6 +476,105 @@ fn rawdoc_to_json_str_inner(
 
     Ok(out)
 }
+
+// Mirrors of the bson crate's conversion formats, but keeps visibility internal to the driver.
+
+pub(crate) struct InternalDirect;
+impl Format for InternalDirect {}
+
+pub(crate) struct ViaDirect<T>(pub(crate) T);
+
+impl<T> Borrow<T> for ViaDirect<T> {
+    fn borrow(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> Borrow<T> for ViaDirect<&T> {
+    fn borrow(&self) -> &T {
+        self.0
+    }
+}
+
+impl IntoBsonBytes<InternalDirect> for ViaDirect<&RawDocument> {
+    fn append_bson_bytes(self, bytes: &mut Vec<u8>) -> bson::error::Result<()> {
+        bytes.extend(self.0.as_bytes());
+        Ok(())
+    }
+}
+
+impl<'a> FromBsonBytes<'a, InternalDirect> for ViaDirect<&'a RawDocument> {
+    fn from_bson_bytes(bytes: &'a [u8]) -> bson::error::Result<Self> {
+        RawDocument::from_bytes(bytes).map(ViaDirect)
+    }
+}
+
+impl IntoBsonBytes<InternalDirect> for ViaDirect<RawDocumentBuf> {
+    fn append_bson_bytes(self, bytes: &mut Vec<u8>) -> bson::error::Result<()> {
+        bytes.append(&mut self.0.into_bytes());
+        Ok(())
+    }
+
+    fn into_bson_bytes(self) -> bson::error::Result<Vec<u8>> {
+        Ok(self.0.into_bytes())
+    }
+}
+
+impl IntoBsonBytes<InternalDirect> for ViaDirect<&RawDocumentBuf> {
+    fn append_bson_bytes(self, bytes: &mut Vec<u8>) -> bson::error::Result<()> {
+        bytes.extend(self.0.as_bytes());
+        Ok(())
+    }
+}
+
+impl<'a> FromBsonBytes<'a, InternalDirect> for ViaDirect<RawDocumentBuf> {
+    fn from_bson_bytes(bytes: &'a [u8]) -> bson::error::Result<Self> {
+        RawDocumentBuf::from_bytes(bytes.to_owned()).map(ViaDirect)
+    }
+}
+
+impl FromBsonBytesOwned<InternalDirect> for ViaDirect<RawDocumentBuf> {
+    fn from_bson_bytes_owned(bytes: Vec<u8>) -> bson::error::Result<Self> {
+        RawDocumentBuf::from_bytes(bytes).map(ViaDirect)
+    }
+}
+
+pub(crate) struct InternalSerde;
+impl Format for InternalSerde {}
+
+pub(crate) struct ViaSerde<T>(pub(crate) T);
+
+impl<T> Borrow<T> for ViaSerde<T> {
+    fn borrow(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> Borrow<T> for ViaSerde<&T> {
+    fn borrow(&self) -> &T {
+        self.0
+    }
+}
+
+impl<T: serde::Serialize> IntoBsonBytes<InternalSerde> for &ViaSerde<T> {
+    fn append_bson_bytes(self, bytes: &mut Vec<u8>) -> bson::error::Result<()> {
+        crate::bson::serialize_to_buffer(&self.0, bytes)
+    }
+}
+
+impl<T: serde::Serialize> IntoBsonBytes<InternalSerde> for ViaSerde<&T> {
+    fn append_bson_bytes(self, bytes: &mut Vec<u8>) -> bson::error::Result<()> {
+        crate::bson::serialize_to_buffer(self.0, bytes)
+    }
+}
+
+impl<'a, T: serde::Deserialize<'a>> FromBsonBytes<'a, InternalSerde> for ViaSerde<T> {
+    fn from_bson_bytes(bytes: &'a [u8]) -> bson::error::Result<Self> {
+        crate::bson::deserialize_from_slice(bytes).map(ViaSerde)
+    }
+}
+
+impl<T: serde::de::DeserializeOwned> FromBsonBytesOwned<InternalSerde> for ViaSerde<T> {}
 
 #[cfg(test)]
 mod test {

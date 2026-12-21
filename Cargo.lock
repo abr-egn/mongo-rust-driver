@@ -59,7 +59,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -666,7 +665,7 @@ dependencies = [
 [[package]]
 name = "bson"
 version = "3.1.0"
-source = "git+https://github.com/mongodb/bson-rust?branch=main#b8073405d460968d82286441a900c40e642bca1c"
+source = "git+https://github.com/abr-egn/bson-rust?branch=RUST-2466%2Fdriver-convert#8fe22168a9d552fc9059916a3d9c7f61ab6b6c3c"
 dependencies = [
  "ahash",
  "base64 0.22.1",
@@ -3551,7 +3550,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.60.2",
