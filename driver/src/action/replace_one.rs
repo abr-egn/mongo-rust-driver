@@ -1,9 +1,14 @@
 use std::borrow::Borrow;
 
-use crate::bson::{Bson, Document, RawDocumentBuf};
 use serde::Serialize;
 
 use crate::{
+    bson::{
+        convert::{Format, IntoBsonBytes},
+        Bson,
+        Document,
+        RawDocumentBuf,
+    },
     coll::options::{Hint, ReplaceOptions, UpdateOptions},
     collation::Collation,
     error::Result,
@@ -16,7 +21,7 @@ use crate::{
 
 use super::{action_impl, deeplink, export_doc, option_setters, options_doc, CollRef};
 
-impl<T: Serialize + Send + Sync> Collection<T> {
+impl<T: Send + Sync> Collection<T> {
     /// Replaces up to one document matching `query` in the collection with `replacement`.
     ///
     /// This operation will retry once upon failure if the connection and encountered error support
@@ -27,11 +32,16 @@ impl<T: Serialize + Send + Sync> Collection<T> {
     /// `await` will return d[`Result<UpdateResult>`].
     #[deeplink]
     #[options_doc(replace_one)]
-    pub fn replace_one(&self, query: Document, replacement: impl Borrow<T>) -> ReplaceOne<'_> {
+    pub fn replace_one<F: Format>(
+        &self,
+        query: Document,
+        replacement: impl Borrow<T> + IntoBsonBytes<F>,
+    ) -> ReplaceOne<'_> {
         ReplaceOne {
             coll: CollRef::new(self),
             query,
-            replacement: crate::bson::serialize_to_raw_document_buf(replacement.borrow())
+            replacement: F::into_bson_bytes(replacement)
+                .and_then(RawDocumentBuf::from_bytes)
                 .map_err(Into::into),
             options: None,
             session: None,
@@ -51,7 +61,11 @@ impl<T: Serialize + Send + Sync> crate::sync::Collection<T> {
     /// [`run`](ReplaceOne::run) will return d[`Result<UpdateResult>`].
     #[deeplink]
     #[options_doc(replace_one, "run")]
-    pub fn replace_one(&self, query: Document, replacement: impl Borrow<T>) -> ReplaceOne<'_> {
+    pub fn replace_one<F: Format>(
+        &self,
+        query: Document,
+        replacement: impl Borrow<T> + IntoBsonBytes<F>,
+    ) -> ReplaceOne<'_> {
         self.async_collection.replace_one(query, replacement)
     }
 }

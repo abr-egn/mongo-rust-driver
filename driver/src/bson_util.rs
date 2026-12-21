@@ -556,15 +556,9 @@ impl<T> Borrow<T> for ViaSerde<&T> {
     }
 }
 
-impl<T: serde::Serialize> IntoBsonBytes<InternalSerde> for &ViaSerde<T> {
+impl<T: serde::Serialize> IntoBsonBytes<InternalSerde> for ViaSerde<T> {
     fn append_bson_bytes(self, bytes: &mut Vec<u8>) -> bson::error::Result<()> {
         crate::bson::serialize_to_buffer(&self.0, bytes)
-    }
-}
-
-impl<T: serde::Serialize> IntoBsonBytes<InternalSerde> for ViaSerde<&T> {
-    fn append_bson_bytes(self, bytes: &mut Vec<u8>) -> bson::error::Result<()> {
-        crate::bson::serialize_to_buffer(self.0, bytes)
     }
 }
 

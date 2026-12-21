@@ -426,7 +426,7 @@ async fn close(bucket: GridFsBucket, buffer: Vec<u8>, file: FilesCollectionDocum
                     bytes: &buffer[..],
                 },
             };
-            bucket.chunks().insert_one(ViaSerde(&final_chunk)).await?;
+            bucket.chunks().insert_one(ViaSerde(final_chunk)).await?;
         }
         bucket.files().insert_one(ViaSerde(&file)).await?;
         Ok(())

@@ -1,9 +1,11 @@
 use std::{borrow::Borrow, collections::HashSet, ops::Deref};
 
-use crate::bson::{Bson, RawDocumentBuf};
-use serde::Serialize;
-
 use crate::{
+    bson::{
+        convert::{Format, IntoBsonBytes},
+        Bson,
+        RawDocumentBuf,
+    },
     coll::options::InsertManyOptions,
     error::{Error, ErrorKind, IndexedWriteError, InsertManyError, Result},
     operation::Insert as Op,
@@ -15,7 +17,7 @@ use crate::{
 
 use super::{action_impl, deeplink, export_doc, option_setters, options_doc, CollRef};
 
-impl<T: Serialize + Send + Sync> Collection<T> {
+impl<T: Send + Sync> Collection<T> {
     /// Inserts the data in `docs` into the collection.
     ///
     /// Note that this method accepts both owned and borrowed values, so the input documents
@@ -29,12 +31,19 @@ impl<T: Serialize + Send + Sync> Collection<T> {
     /// `await` will return d[`Result<InsertManyResult>`].
     #[deeplink]
     #[options_doc(insert_many)]
-    pub fn insert_many(&self, docs: impl IntoIterator<Item = impl Borrow<T>>) -> InsertMany<'_> {
+    pub fn insert_many<F: Format>(
+        &self,
+        docs: impl IntoIterator<Item = impl Borrow<T> + IntoBsonBytes<F>>,
+    ) -> InsertMany<'_> {
         InsertMany {
             coll: CollRef::new(self),
             docs: docs
                 .into_iter()
-                .map(|v| crate::bson::serialize_to_raw_document_buf(v.borrow()).map_err(Into::into))
+                .map(|v| {
+                    F::into_bson_bytes(v)
+                        .and_then(RawDocumentBuf::from_bytes)
+                        .map_err(Into::into)
+                })
                 .collect(),
             options: None,
             session: None,
@@ -43,7 +52,7 @@ impl<T: Serialize + Send + Sync> Collection<T> {
 }
 
 #[cfg(feature = "sync")]
-impl<T: Serialize + Send + Sync> crate::sync::Collection<T> {
+impl<T: Send + Sync> crate::sync::Collection<T> {
     /// Inserts the data in `docs` into the collection.
     ///
     /// Note that this method accepts both owned and borrowed values, so the input documents
@@ -57,7 +66,10 @@ impl<T: Serialize + Send + Sync> crate::sync::Collection<T> {
     /// [`run`](InsertMany::run) will return d[`Result<InsertManyResult>`].
     #[deeplink]
     #[options_doc(insert_many, "run")]
-    pub fn insert_many(&self, docs: impl IntoIterator<Item = impl Borrow<T>>) -> InsertMany<'_> {
+    pub fn insert_many<F: Format>(
+        &self,
+        docs: impl IntoIterator<Item = impl Borrow<T> + IntoBsonBytes<F>>,
+    ) -> InsertMany<'_> {
         self.async_collection.insert_many(docs)
     }
 }
