@@ -39,3 +39,4 @@ git = "https://github.com/mongodb/bson-rust"
 branch = "main"
 version = "3.1.0"
 features = ["serde_json-1", "unstable-convert-serde"]
+#features = ["serde_json-1", "unstable-convert"]

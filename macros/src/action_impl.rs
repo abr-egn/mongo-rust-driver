@@ -41,6 +41,11 @@ pub(crate) fn action_impl(
         ty.bounds.clear();
     }
 
+    // The generated future only holds a boxed future, so type parameters that appear solely in the
+    // impl bounds (and not in the output type) would otherwise be unused.
+    let type_idents: Vec<_> = generics.type_params().map(|ty| &ty.ident).collect();
+    let phantom = quote! { std::marker::PhantomData<fn() -> (#(#type_idents,)*)> };
+
     let sync_run = if let Some(sync_type) = sync_type {
         quote! {
             /// Synchronously execute this action.
@@ -69,11 +74,11 @@ pub(crate) fn action_impl(
             fn into_future(#exec_self_mut self) -> Self::IntoFuture {
                 #future_name (Box::pin(async move {
                     #exec_body
-                }))
+                }), std::marker::PhantomData)
             }
         }
 
-        pub struct #future_name #generics (crate::BoxFuture<#lifetime, #exec_output>);
+        pub struct #future_name #generics (crate::BoxFuture<#lifetime, #exec_output>, #phantom);
 
         impl #generics std::future::Future for #future_name #unbounded_generics {
             type Output = #exec_output;

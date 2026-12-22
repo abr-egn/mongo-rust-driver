@@ -396,7 +396,7 @@ async fn write_bytes(
             },
         };
         n += 1;
-        chunks.push(chunk);
+        chunks.push(ViaSerde(chunk));
     }
 
     match bucket.chunks().insert_many(chunks).await {

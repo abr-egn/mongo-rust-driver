@@ -2,12 +2,12 @@ pub(crate) mod options;
 
 use std::{fmt::Debug, marker::PhantomData};
 
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::Deserialize;
 
 use self::options::FindAndModifyOptions;
 use crate::{
     bson::{
-        deserialize_from_slice,
+        convert::{Format, FromBsonBytesOwned},
         doc,
         raw::{cstr, CStr},
         rawdoc,
@@ -33,15 +33,16 @@ use crate::{
 
 use super::{ResponseContext, UpdateOrReplace};
 
-pub(crate) struct FindAndModify<T: DeserializeOwned> {
+pub(crate) struct FindAndModify<T: FromBsonBytesOwned<F>, F: Format> {
     target: Collection<Document>,
     query: Document,
     modification: Modification,
     options: Option<FindAndModifyOptions>,
-    _phantom: PhantomData<fn() -> T>,
+    _t: PhantomData<fn() -> T>,
+    _f: PhantomData<fn() -> F>,
 }
 
-impl<T: DeserializeOwned> FindAndModify<T> {
+impl<T: FromBsonBytesOwned<F>, F: Format> FindAndModify<T, F> {
     pub(crate) fn with_modification(
         target: Collection<Document>,
         query: Document,
@@ -59,12 +60,13 @@ impl<T: DeserializeOwned> FindAndModify<T> {
             query,
             modification,
             options,
-            _phantom: PhantomData,
+            _t: PhantomData,
+            _f: PhantomData,
         })
     }
 }
 
-impl<T: DeserializeOwned> BaseOperation for FindAndModify<T> {
+impl<T: FromBsonBytesOwned<F>, F: Format> BaseOperation for FindAndModify<T, F> {
     type O = Option<T>;
     const NAME: &'static CStr = cstr!("findAndModify");
 
@@ -99,7 +101,7 @@ impl<T: DeserializeOwned> BaseOperation for FindAndModify<T> {
         }
         let body = response.body::<Response>()?;
         match body.value {
-            RawBson::Document(ref doc) => Ok(Some(deserialize_from_slice(doc.as_bytes())?)),
+            RawBson::Document(doc) => Ok(Some(F::from_bson_bytes_owned(doc.into_bytes())?)),
             RawBson::Null => Ok(None),
             ref other => Err(Error::invalid_response(format!(
                 "expected document for value field of findAndModify response, but instead got \
@@ -127,9 +129,9 @@ impl<T: DeserializeOwned> BaseOperation for FindAndModify<T> {
     type Otel = crate::otel::Witness<Self>;
 }
 
-impl<T: DeserializeOwned> OperationImpl for FindAndModify<T> {
+impl<T: FromBsonBytesOwned<F>, F: Format> OperationImpl for FindAndModify<T, F> {
     type Kind = Base;
 }
 
 #[cfg(feature = "opentelemetry")]
-impl<T: DeserializeOwned> crate::otel::OtelInfoDefaults for FindAndModify<T> {}
+impl<T: FromBsonBytesOwned<F>, F: Format> crate::otel::OtelInfoDefaults for FindAndModify<T, F> {}

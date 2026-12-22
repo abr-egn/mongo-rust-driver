@@ -479,9 +479,11 @@ fn rawdoc_to_json_str_inner(
 
 // Mirrors of the bson crate's conversion formats, but keeps visibility internal to the driver.
 
+#[allow(unused)]
 pub(crate) struct InternalDirect;
 impl Format for InternalDirect {}
 
+#[allow(unused)]
 pub(crate) struct ViaDirect<T>(pub(crate) T);
 
 impl<T> Borrow<T> for ViaDirect<T> {

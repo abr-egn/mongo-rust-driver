@@ -1,7 +1,5 @@
 use std::borrow::Borrow;
 
-use serde::Serialize;
-
 use crate::{
     bson::{
         convert::{Format, IntoBsonBytes},
@@ -50,7 +48,7 @@ impl<T: Send + Sync> Collection<T> {
 }
 
 #[cfg(feature = "sync")]
-impl<T: Serialize + Send + Sync> crate::sync::Collection<T> {
+impl<T: Send + Sync> crate::sync::Collection<T> {
     /// Replaces up to one document matching `query` in the collection with `replacement`.
     ///
     /// This operation will retry once upon failure if the connection and encountered error support

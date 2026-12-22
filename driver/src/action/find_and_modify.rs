@@ -1,9 +1,12 @@
-use std::{borrow::Borrow, time::Duration};
-
-use crate::bson::{Bson, Document, RawDocumentBuf};
-use serde::{de::DeserializeOwned, Serialize};
+use std::{borrow::Borrow, marker::PhantomData, time::Duration};
 
 use crate::{
+    bson::{
+        convert::{Format, FromBsonBytesOwned, IntoBsonBytes},
+        Bson,
+        Document,
+        RawDocumentBuf,
+    },
     coll::options::{
         FindOneAndDeleteOptions,
         FindOneAndReplaceOptions,
@@ -26,15 +29,19 @@ use crate::{
 
 use super::{action_impl, deeplink, export_doc, option_setters, options_doc};
 
-impl<T: DeserializeOwned + Send + Sync> Collection<T> {
-    async fn find_and_modify(
+impl<T: Send + Sync> Collection<T> {
+    async fn find_and_modify<F: Format>(
         &self,
         filter: Document,
         modification: Modification,
         options: Option<FindAndModifyOptions>,
         session: Option<&mut ClientSession>,
-    ) -> Result<Option<T>> {
-        let op = Op::<T>::with_modification(self.clone_with_type(), filter, modification, options)?;
+    ) -> Result<Option<T>>
+    where
+        T: FromBsonBytesOwned<F>,
+    {
+        let op =
+            Op::<T, F>::with_modification(self.clone_with_type(), filter, modification, options)?;
         self.client().execute_operation(op, session).await
     }
 
@@ -48,12 +55,16 @@ impl<T: DeserializeOwned + Send + Sync> Collection<T> {
     /// `await` will return d[`Result<Option<T>>`].
     #[deeplink]
     #[options_doc(find_one_and_delete)]
-    pub fn find_one_and_delete(&self, filter: Document) -> FindOneAndDelete<'_, T> {
+    pub fn find_one_and_delete<F: Format>(&self, filter: Document) -> FindOneAndDelete<'_, T, F>
+    where
+        T: FromBsonBytesOwned<F>,
+    {
         FindOneAndDelete {
             coll: self,
             filter,
             options: None,
             session: None,
+            _f: PhantomData,
         }
     }
 
@@ -69,22 +80,24 @@ impl<T: DeserializeOwned + Send + Sync> Collection<T> {
     /// `await` will return d[`Result<Option<T>>`].
     #[deeplink]
     #[options_doc(find_one_and_update)]
-    pub fn find_one_and_update(
+    pub fn find_one_and_update<F: Format>(
         &self,
         filter: Document,
         update: impl Into<UpdateModifications>,
-    ) -> FindOneAndUpdate<'_, T> {
+    ) -> FindOneAndUpdate<'_, T, F>
+    where
+        T: FromBsonBytesOwned<F>,
+    {
         FindOneAndUpdate {
             coll: self,
             filter,
             update: update.into(),
             options: None,
             session: None,
+            _f: PhantomData,
         }
     }
-}
 
-impl<T: Serialize + DeserializeOwned + Send + Sync> Collection<T> {
     /// Atomically finds up to one document in the collection matching `filter` and replaces it with
     /// `replacement`.
     ///
@@ -96,24 +109,29 @@ impl<T: Serialize + DeserializeOwned + Send + Sync> Collection<T> {
     /// `await` will return d[`Result<Option<T>>`].
     #[deeplink]
     #[options_doc(find_one_and_replace)]
-    pub fn find_one_and_replace(
+    pub fn find_one_and_replace<F: Format>(
         &self,
         filter: Document,
-        replacement: impl Borrow<T>,
-    ) -> FindOneAndReplace<'_, T> {
+        replacement: impl Borrow<T> + IntoBsonBytes<F>,
+    ) -> FindOneAndReplace<'_, T, F>
+    where
+        T: FromBsonBytesOwned<F>,
+    {
         FindOneAndReplace {
             coll: self,
             filter,
-            replacement: crate::bson::serialize_to_raw_document_buf(replacement.borrow())
+            replacement: F::into_bson_bytes(replacement)
+                .and_then(RawDocumentBuf::from_bytes)
                 .map_err(Into::into),
             options: None,
             session: None,
+            _f: PhantomData,
         }
     }
 }
 
 #[cfg(feature = "sync")]
-impl<T: DeserializeOwned + Send + Sync> crate::sync::Collection<T> {
+impl<T: Send + Sync> crate::sync::Collection<T> {
     /// Atomically finds up to one document in the collection matching `filter` and deletes it.
     ///
     /// This operation will retry once upon failure if the connection and encountered error support
@@ -124,7 +142,10 @@ impl<T: DeserializeOwned + Send + Sync> crate::sync::Collection<T> {
     /// [`run`](FindOneAndDelete::run) will return d[`Result<Option<T>>`].
     #[deeplink]
     #[options_doc(find_one_and_delete, "run")]
-    pub fn find_one_and_delete(&self, filter: Document) -> FindOneAndDelete<'_, T> {
+    pub fn find_one_and_delete<F: Format>(&self, filter: Document) -> FindOneAndDelete<'_, T, F>
+    where
+        T: FromBsonBytesOwned<F>,
+    {
         self.async_collection.find_one_and_delete(filter)
     }
 
@@ -140,17 +161,17 @@ impl<T: DeserializeOwned + Send + Sync> crate::sync::Collection<T> {
     /// [`run`](FindOneAndDelete::run) will return d[`Result<Option<T>>`].
     #[deeplink]
     #[options_doc(find_one_and_update, "run")]
-    pub fn find_one_and_update(
+    pub fn find_one_and_update<F: Format>(
         &self,
         filter: Document,
         update: impl Into<UpdateModifications>,
-    ) -> FindOneAndUpdate<'_, T> {
+    ) -> FindOneAndUpdate<'_, T, F>
+    where
+        T: FromBsonBytesOwned<F>,
+    {
         self.async_collection.find_one_and_update(filter, update)
     }
-}
 
-#[cfg(feature = "sync")]
-impl<T: Serialize + DeserializeOwned + Send + Sync> crate::sync::Collection<T> {
     /// Atomically finds up to one document in the collection matching `filter` and replaces it with
     /// `replacement`.
     ///
@@ -162,11 +183,14 @@ impl<T: Serialize + DeserializeOwned + Send + Sync> crate::sync::Collection<T> {
     /// [`run`](FindOneAndReplace::run) will return d[`Result<Option<T>>`].
     #[deeplink]
     #[options_doc(find_one_and_replace, "run")]
-    pub fn find_one_and_replace(
+    pub fn find_one_and_replace<F: Format>(
         &self,
         filter: Document,
-        replacement: impl Borrow<T>,
-    ) -> FindOneAndReplace<'_, T> {
+        replacement: impl Borrow<T> + IntoBsonBytes<F>,
+    ) -> FindOneAndReplace<'_, T, F>
+    where
+        T: FromBsonBytesOwned<F>,
+    {
         self.async_collection
             .find_one_and_replace(filter, replacement)
     }
@@ -175,16 +199,17 @@ impl<T: Serialize + DeserializeOwned + Send + Sync> crate::sync::Collection<T> {
 /// Atomically finds up to one document in the collection matching a filter and deletes it.
 /// Construct with [`Collection::find_one_and_delete`].
 #[must_use]
-pub struct FindOneAndDelete<'a, T: Send + Sync> {
+pub struct FindOneAndDelete<'a, T: Send + Sync, F: Format> {
     coll: &'a Collection<T>,
     filter: Document,
     options: Option<FindOneAndDeleteOptions>,
     session: Option<&'a mut ClientSession>,
+    _f: PhantomData<fn() -> F>,
 }
 
 #[option_setters(crate::coll::options::FindOneAndDeleteOptions)]
 #[export_doc(find_one_and_delete)]
-impl<'a, T: Send + Sync> FindOneAndDelete<'a, T> {
+impl<'a, T: Send + Sync, F: Format> FindOneAndDelete<'a, T, F> {
     /// Use the provided session when running the operation.
     pub fn session(mut self, value: impl Into<&'a mut ClientSession>) -> Self {
         self.session = Some(value.into());
@@ -193,7 +218,7 @@ impl<'a, T: Send + Sync> FindOneAndDelete<'a, T> {
 }
 
 #[action_impl]
-impl<'a, T: DeserializeOwned + Send + Sync> Action for FindOneAndDelete<'a, T> {
+impl<'a, T: FromBsonBytesOwned<F> + Send + Sync, F: Format> Action for FindOneAndDelete<'a, T, F> {
     type Future = FindOneAndDeleteFuture;
 
     async fn execute(self) -> Result<Option<T>> {
@@ -211,17 +236,18 @@ impl<'a, T: DeserializeOwned + Send + Sync> Action for FindOneAndDelete<'a, T> {
 /// Atomically finds up to one document in the collection matching a filter and updates it.
 /// Construct with [`Collection::find_one_and_update`].
 #[must_use]
-pub struct FindOneAndUpdate<'a, T: Send + Sync> {
+pub struct FindOneAndUpdate<'a, T: Send + Sync, F: Format> {
     coll: &'a Collection<T>,
     filter: Document,
     update: UpdateModifications,
     options: Option<FindOneAndUpdateOptions>,
     session: Option<&'a mut ClientSession>,
+    _f: PhantomData<fn() -> F>,
 }
 
 #[option_setters(crate::coll::options::FindOneAndUpdateOptions)]
 #[export_doc(find_one_and_update)]
-impl<'a, T: Send + Sync> FindOneAndUpdate<'a, T> {
+impl<'a, T: Send + Sync, F: Format> FindOneAndUpdate<'a, T, F> {
     /// Use the provided session when running the operation.
     pub fn session(mut self, value: impl Into<&'a mut ClientSession>) -> Self {
         self.session = Some(value.into());
@@ -230,7 +256,7 @@ impl<'a, T: Send + Sync> FindOneAndUpdate<'a, T> {
 }
 
 #[action_impl]
-impl<'a, T: DeserializeOwned + Send + Sync> Action for FindOneAndUpdate<'a, T> {
+impl<'a, T: FromBsonBytesOwned<F> + Send + Sync, F: Format> Action for FindOneAndUpdate<'a, T, F> {
     type Future = FindOneAndUpdateFuture;
 
     async fn execute(self) -> Result<Option<T>> {
@@ -248,17 +274,18 @@ impl<'a, T: DeserializeOwned + Send + Sync> Action for FindOneAndUpdate<'a, T> {
 /// Atomically finds up to one document in the collection matching a filter and replaces it.
 /// Construct with [`Collection::find_one_and_replace`].
 #[must_use]
-pub struct FindOneAndReplace<'a, T: Send + Sync> {
+pub struct FindOneAndReplace<'a, T: Send + Sync, F> {
     coll: &'a Collection<T>,
     filter: Document,
     replacement: Result<RawDocumentBuf>,
     options: Option<FindOneAndReplaceOptions>,
     session: Option<&'a mut ClientSession>,
+    _f: PhantomData<fn() -> F>,
 }
 
 #[option_setters(crate::coll::options::FindOneAndReplaceOptions)]
 #[export_doc(find_one_and_replace)]
-impl<'a, T: Send + Sync> FindOneAndReplace<'a, T> {
+impl<'a, T: Send + Sync, F> FindOneAndReplace<'a, T, F> {
     /// Use the provided session when running the operation.
     pub fn session(mut self, value: impl Into<&'a mut ClientSession>) -> Self {
         self.session = Some(value.into());
@@ -267,12 +294,12 @@ impl<'a, T: Send + Sync> FindOneAndReplace<'a, T> {
 }
 
 #[action_impl]
-impl<'a, T: DeserializeOwned + Send + Sync> Action for FindOneAndReplace<'a, T> {
+impl<'a, T: FromBsonBytesOwned<F> + Send + Sync, F: Format> Action for FindOneAndReplace<'a, T, F> {
     type Future = FindOneAndReplaceFuture;
 
     async fn execute(self) -> Result<Option<T>> {
         self.coll
-            .find_and_modify(
+            .find_and_modify::<F>(
                 self.filter,
                 Modification::Update(UpdateOrReplace::Replacement(self.replacement?)),
                 self.options.map(FindAndModifyOptions::from),
